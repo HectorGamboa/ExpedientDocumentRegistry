@@ -19,6 +19,9 @@ public class ImportOptions
     public bool ContinueOnError { get; set; } = true;
     public List<string> AllowedExtensions { get; set; } = [".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"];
 
+    public bool GenerateUnmappedFilesReport { get; set; } = true;
+    public string ExcelReportPath { get; set; } = "reports/UnmappedFiles.xlsx";
+
     // Defaults for new employees
     public string? DefaultRfc { get; set; }
     public int? DefaultCajonId { get; set; }

@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.IO;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ClosedXML.Excel;
 using HwSe.DocumentImporter.Application.Interfaces;
 using HwSe.DocumentImporter.Application.Models;
 using HwSe.DocumentImporter.Application.Options;
@@ -20,6 +22,7 @@ public class ImporterService : IImporterService
     private readonly IRemoteFileProvider _fileProvider;
     private readonly ImportOptions _options;
     private readonly ILogger<ImporterService> _logger;
+    private readonly List<UnmappedFileReportItem> _unmappedFiles = new();
 
     public ImporterService(
         DocumentImporterDbContext context,
@@ -36,6 +39,7 @@ public class ImporterService : IImporterService
     public async Task<ImportSummary> RunImportAsync(string? curpFilter = null, int? maxEmployees = null, CancellationToken ct = default)
     {
         var summary = new ImportSummary();
+        _unmappedFiles.Clear();
         _logger.LogInformation("Starting import process. DryRun: {DryRun}", _options.DryRun);
 
         try
@@ -78,6 +82,11 @@ public class ImporterService : IImporterService
             _logger.LogCritical(ex, "Fatal error during import process");
             summary.TotalErrors++;
             if (!_options.ContinueOnError) throw;
+        }
+
+        if (_options.GenerateUnmappedFilesReport)
+        {
+            GenerateExcelReport();
         }
 
         _logger.LogInformation("Import process finished. Summary:\n{Summary}", summary.ToString());
@@ -221,6 +230,17 @@ public class ImporterService : IImporterService
                 Observaciones = file.RelativePath
             };
 
+            if (subcarpetaId == null)
+            {
+                _unmappedFiles.Add(new UnmappedFileReportItem
+                {
+                    Curp = employee.Curp,
+                    FolderName = file.ParentFolderName,
+                    RelativePath = file.RelativePath,
+                    FileName = file.Name
+                });
+            }
+
             if (!_options.DryRun)
             {
                 _context.ExpedienteDoctos.Add(relation);
@@ -245,6 +265,60 @@ public class ImporterService : IImporterService
         {
             summary.TotalSkippedDuplicates++;
             _logger.LogDebug("Relationship already exists for Documento {DocId} and Employee {EmpId}", documento.DocumentoId, employee.ExpedienteEmpleadoId);
+        }
+    }
+
+    private void GenerateExcelReport()
+    {
+        if (!_unmappedFiles.Any())
+        {
+            _logger.LogInformation("No unmapped files found, skipping Excel report generation.");
+            return;
+        }
+
+        try
+        {
+            _logger.LogInformation("Generating Excel report for {Count} unmapped files.", _unmappedFiles.Count);
+
+            using var workbook = new XLWorkbook();
+            var worksheet = workbook.Worksheets.Add("Unmapped Files");
+
+            // Headers
+            worksheet.Cell(1, 1).Value = "CURP (Carpeta Ubicación)";
+            worksheet.Cell(1, 2).Value = "Carpeta en la que se encuentra";
+            worksheet.Cell(1, 3).Value = "Ruta relativa";
+            worksheet.Cell(1, 4).Value = "Nombre archivo";
+
+            // Formatting headers
+            var headerRange = worksheet.Range(1, 1, 1, 4);
+            headerRange.Style.Font.Bold = true;
+            headerRange.Style.Fill.BackgroundColor = XLColor.LightGray;
+
+            // Data
+            for (int i = 0; i < _unmappedFiles.Count; i++)
+            {
+                var item = _unmappedFiles[i];
+                worksheet.Cell(i + 2, 1).Value = item.Curp;
+                worksheet.Cell(i + 2, 2).Value = item.FolderName;
+                worksheet.Cell(i + 2, 3).Value = item.RelativePath;
+                worksheet.Cell(i + 2, 4).Value = item.FileName;
+            }
+
+            worksheet.Columns().AdjustToContents();
+
+            string fullPath = Path.GetFullPath(_options.ExcelReportPath);
+            string? directory = Path.GetDirectoryName(fullPath);
+            if (directory != null && !Directory.Exists(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            workbook.SaveAs(fullPath);
+            _logger.LogInformation("Excel report saved to: {Path}", fullPath);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to generate Excel report.");
         }
     }
 }
