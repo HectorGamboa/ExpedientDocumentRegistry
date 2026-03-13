@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HwSe.DocumentImporter.Application/HwSe.DocumentImporter.Application.csproj" />
+    <Project Path="src/HwSe.DocumentImporter.Console/HwSe.DocumentImporter.Console.csproj" />
+    <Project Path="src/HwSe.DocumentImporter.Domain/HwSe.DocumentImporter.Domain.csproj" />
+    <Project Path="src/HwSe.DocumentImporter.Infrastructure/HwSe.DocumentImporter.Infrastructure.csproj" />
+  </Folder>
+</Solution>
